@@ -85,6 +85,26 @@ export default function App() {
   const [newVersionReady, setNewVersionReady] = useState(false);
   const [refreshWorker, setRefreshWorker] = useState<(() => void) | null>(null);
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
+  // GPS fix captured once per hands-free session / confirmation screen, reused for
+  // duplicate detection and stored with the complaint.
+  const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
+
+  // Resolve the device position once; resolve(null) when unavailable (never throws).
+  const getGeo = useCallback((): Promise<{ lat: number; lng: number } | null> => {
+    if (geo) return Promise.resolve(geo);
+    if (!('geolocation' in navigator)) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const g = { lat: Number(pos.coords.latitude.toFixed(5)), lng: Number(pos.coords.longitude.toFixed(5)) };
+          setGeo(g);
+          resolve(g);
+        },
+        () => resolve(null),
+        { timeout: 10000, maximumAge: 60000 }
+      );
+    });
+  }, [geo]);
 
   const stopListenRef = useRef<(() => void) | null>(null);
   const hfRef = useRef<{ stop: () => void } | null>(null);
@@ -216,7 +236,8 @@ export default function App() {
     setBusy(true);
     setTranscript(text);
     try {
-      const res = await api.interpret(text, lang, myIds, alternatives);
+      const g = await getGeo();
+      const res = await api.interpret(text, lang, myIds, alternatives, undefined, g || undefined);
       if (res.intent === 'file' && res.draft) {
         voiceAdapter.speak(t('confirmTitle'), lang);
         api.logEvent('draft_shown', res.draft.confidence < 0.7 ? 'voice' : filingRef.current.mode, { category: res.draft.category, confidence: res.draft.confidence });
@@ -243,7 +264,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [lang, myIds, t, showToast, failMessage]);
+  }, [lang, myIds, t, showToast, failMessage, getGeo]);
 
   // ---------- voice ----------
 
@@ -308,15 +329,17 @@ export default function App() {
       },
       register: async (d: Draft) => {
         const started = hfStartRef.current;
-        const c = await api.createComplaint({ category: d.category, location_text: d.locationText, city: d.city || 'Chennai', severity: d.severity, original_text: d.rawText || d.heardAs || d.locationText, input_mode: 'handsfree', ...(started ? { time_to_file_ms: Date.now() - started } : {}) }, lang) as Complaint;
+        const g = await getGeo();
+        const c = await api.createComplaint({ category: d.category, location_text: d.locationText, city: d.city || 'Chennai', severity: d.severity, original_text: d.rawText || d.heardAs || d.locationText, input_mode: 'handsfree', ...(g ? { lat: g.lat, lng: g.lng } : {}), ...(started ? { time_to_file_ms: Date.now() - started } : {}) }, lang) as Complaint;
         hfStartRef.current = null;
         addMyId(c.id);
         setView({ name: 'success', complaint: c });
         return c;
       },
       onExit: () => { hfRef.current = null; setHfActive(false); setHfPhase(null); setHfHeard(''); },
+      getGeo,
     });
-  }, [supported, lang, tamilVoice, stopListening, addMyId]);
+  }, [supported, lang, tamilVoice, stopListening, addMyId, getGeo]);
 
   // Complaints an officer marked resolved that the resident has not confirmed yet.
   useEffect(() => {

@@ -48,6 +48,7 @@ function parseOne(raw, context, lang) {
   }
 
   if (state === 'need_location') {
+    if (cmds.useLocation.test(t)) return { type: 'use_location' };
     if (cmds.cancel.test(t)) return { type: 'cancel' };
     if (cmds.repeat.test(t)) return { type: 'repeat' };
     const loc = extractLocationOnly(raw, lang);
@@ -55,6 +56,7 @@ function parseOne(raw, context, lang) {
   }
 
   if (state === 'confirm') {
+    if (cmds.useLocation.test(t)) return { type: 'use_location' };
     if (cmds.support.test(t)) return { type: 'support' };
     // Changes first: "change location to Adyar" must not be read as a plain yes/no.
     let m = matchFirst(t, cmds.setLocation);

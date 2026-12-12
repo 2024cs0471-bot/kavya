@@ -66,8 +66,8 @@ async function request(path, options = {}, lang = 'en', { retryGet = true } = {}
   }
 }
 
-export function interpret(text, lang, knownIds, alternatives = [], context = undefined) {
-  return request('/api/interpret', { method: 'POST', body: JSON.stringify({ text, lang, knownIds, alternatives, ...(context ? { context } : {}) }) }, lang);
+export function interpret(text, lang, knownIds, alternatives = [], context = undefined, coords = undefined) {
+  return request('/api/interpret', { method: 'POST', body: JSON.stringify({ text, lang, knownIds, alternatives, ...(context ? { context } : {}), ...(coords ? { lat: coords.lat, lng: coords.lng } : {}) }) }, lang);
 }
 
 // One request_id per filing attempt; the same id is reused on every retry of the same
@@ -137,6 +137,12 @@ export function logEvent(event, mode = null, meta = null) {
 export function officerLogin(username, password) {
   return request('/api/officer/login', { method: 'POST', body: JSON.stringify({ username, password }) }, 'en', { retryGet: false });
 }
+
+// Approximate Chennai area for GPS coordinates -> { name, distanceM, approximate }.
+export const geoNearest = (lat, lng) => request('/api/geo/nearest', { method: 'POST', body: JSON.stringify({ lat, lng }) }, 'en', { retryGet: false });
+// Duplicate check with optional GPS: { category, locationText, lat, lng } -> { duplicates }.
+export const checkDuplicates = (payload) => request('/api/duplicates/check', { method: 'POST', body: JSON.stringify(payload) }, 'en', { retryGet: false });
+}
 const bearer = (token) => ({ headers: { Authorization: `Bearer ${token}` } });
 export const officerMe = (token) => request('/api/officer/me', {}, 'en', { retryGet: false });
 export const officerListToken = (token, params = {}) => request(`/api/officer/complaints?${new URLSearchParams(Object.entries(params).filter(([, v]) => v))}`, bearer(token));
@@ -147,5 +153,5 @@ export const officerNotifications = (token, limit = 200) => request(`/api/office
 export const officerExportCsv = (token) => request('/api/officer/export.csv', bearer(token));
 export const advanceComplaintToken = (token, id, days) => request(`/api/complaints/${encodeURIComponent(id)}/advance`, { method: 'POST', body: JSON.stringify({ days }), ...bearer(token) });
 
-const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, getAccountability, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health, officerLogin, officerMe, officerListToken, officerAckToken, officerResolveToken, officerAudit, officerNotifications, officerExportCsv, advanceComplaintToken };
+const api = { advanceComplaint, verifyComplaint, supportComplaint, getAnalytics, getAccountability, officerList, officerAck, officerResolve, clientId, logEvent, interpret, createComplaint, newRequestId, getComplaint, getComplaints, resolveComplaint, demoAdvance, demoReset, getClock, health, officerLogin, officerMe, officerListToken, officerAckToken, officerResolveToken, officerAudit, officerNotifications, officerExportCsv, advanceComplaintToken, geoNearest, checkDuplicates };
 export default api;

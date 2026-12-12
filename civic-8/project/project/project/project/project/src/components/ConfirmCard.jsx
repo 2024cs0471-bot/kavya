@@ -1,7 +1,8 @@
 // ConfirmCard: review and correct the extracted draft before registering.
 import { useState } from 'react';
-import { MapPin, Home, Flag, Quote, AlertCircle, Users } from 'lucide-react';
+import { MapPin, Home, Flag, Quote, AlertCircle, Users, LocateFixed } from 'lucide-react';
 import { makeT } from '@/i18n';
+import api from '@/api/client';
 
 const CATEGORIES = ['POTHOLE', 'GARBAGE', 'STREETLIGHT'];
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH'];
@@ -18,6 +19,9 @@ export default function ConfirmCard({ draft, onConfirm, onSpeakAgain, onSupport,
   const [location, setLocation] = useState(draft.locationText || '');
   const [severity, setSeverity] = useState(draft.severity || 'MEDIUM');
   const [showCatError, setShowCatError] = useState(false);
+  const [coords, setCoords] = useState({ lat: draft.lat ?? null, lng: draft.lng ?? null });
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoMsg, setGeoMsg] = useState(null);
   // Detect user corrections (draft_corrected telemetry): initial values vs submitted values.
   const initial = { category: draft.category || '', location: draft.locationText || '', severity: draft.severity || 'MEDIUM' };
 
@@ -27,7 +31,7 @@ export default function ConfirmCard({ draft, onConfirm, onSpeakAgain, onSupport,
       return;
     }
     if (!location.trim()) return;
-    onConfirm({ category, location_text: location.trim(), city: draft.city || 'Chennai', severity, original_text: draft.rawText });
+    onConfirm({ category, location_text: location.trim(), city: draft.city || 'Chennai', severity, original_text: draft.rawText, lat: coords.lat, lng: coords.lng });
     if (onFiled) {
       const corrected = [];
       if (category !== initial.category) corrected.push('category');
@@ -35,6 +39,34 @@ export default function ConfirmCard({ draft, onConfirm, onSpeakAgain, onSupport,
       if (severity !== initial.severity) corrected.push('severity');
       if (corrected.length) onFiled(corrected);
     }
+  };
+
+  // 10 s cap; clear messages for denied / unavailable / timeout / out-of-area.
+  const useMyLocation = () => {
+    if (!('geolocation' in navigator)) { setGeoMsg(t('geoUnavailable')); return; }
+    setGeoBusy(true);
+    setGeoMsg(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        api.geoNearest(lat, lng)
+          .then((r) => {
+            setCoords({ lat, lng });
+            setLocation(r.name);
+            setGeoMsg(t('geoFoundNear', { area: r.name, m: r.distanceM }));
+          })
+          .catch((e) => { setGeoMsg(e && e.code === 'OUT_OF_AREA' ? t('geoOutOfChennai') : t('geoUnavailable')); })
+          .finally(() => setGeoBusy(false));
+      },
+      (err) => {
+        setGeoBusy(false);
+        if (err && err.code === 1) setGeoMsg(t('geoDenied'));
+        else if (err && err.code === 3) setGeoMsg(t('geoTimeout'));
+        else setGeoMsg(t('geoUnavailable'));
+      },
+      { timeout: 10000, maximumAge: 60000 }
+    );
   };
 
   return (
@@ -98,15 +130,26 @@ export default function ConfirmCard({ draft, onConfirm, onSpeakAgain, onSupport,
           <label htmlFor="confirm-location" className="flex items-center gap-1.5 text-sm font-semibold text-ink/70 mb-2">
             <MapPin size={15} /> {t('confirmLocation')}
           </label>
-          <input
-            id="confirm-location"
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            placeholder={t('locationPlaceholder')}
-            maxLength={200}
-            className="w-full rounded-2xl border border-ink/15 bg-white px-4 py-3 text-base min-h-[48px] focus:border-accent"
-          />
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="confirm-location"
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder={t('locationPlaceholder')}
+              maxLength={200}
+              className="w-full rounded-2xl border border-ink/15 bg-white px-4 py-3 text-base min-h-[48px] focus:border-accent"
+            />
+            <button
+              type="button"
+              onClick={useMyLocation}
+              disabled={geoBusy || busy}
+              className="btn-secondary !min-h-[48px] whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 text-sm"
+            >
+              <LocateFixed size={16} className={geoBusy ? 'animate-pulse' : ''} /> {geoBusy ? t('locating') : t('useMyLocation')}
+            </button>
+          </div>
+          {geoMsg && <p className="text-xs font-semibold text-ink/60 mt-2" role="status">{geoMsg}</p>}
         </div>
 
         <div className="grid grid-cols-2 gap-4">

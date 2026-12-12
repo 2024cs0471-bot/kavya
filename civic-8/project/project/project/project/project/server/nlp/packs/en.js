@@ -166,5 +166,7 @@ export default {
       /\b(?:change|set|make|update)\s+(?:the\s+)?(?:category|type|problem|issue)\s+(?:to|as|is)?\s*(.+)$/,
       /\b(?:make it|change it to|it(?:'s| is)|its|actually)\s+(?:a\s+|an\s+|about\s+)?(.+)$/,
     ],
+    // "use my location" / "I'm here" / "here" when a location is needed.
+    useLocation: /\b(?:use|take)\s+my\s+(?:current\s+)?(?:gps\s+)?location\b|\b(?:my\s+)?(?:current|gps)\s+location\b|^here$|^i(?:'m| am) here$|^i am here now$|^right here\b/,
   },
 };

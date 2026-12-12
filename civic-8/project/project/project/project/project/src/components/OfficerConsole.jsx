@@ -1,7 +1,7 @@
 // Officer console (/officer). Batch 4: real accounts with bearer-token sessions.
 // SIMULATED: there is no real GCC integration; the console is labelled as such.
 import { useCallback, useEffect, useState } from 'react';
-import { ShieldCheck, RefreshCw, Clock, AlertTriangle, CheckCircle2, Users, ArrowLeft, LogOut, ScrollText, Bell, Download } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Clock, AlertTriangle, CheckCircle2, Users, ArrowLeft, LogOut, ScrollText, Bell, Download, MapPin } from 'lucide-react';
 import api from '@/api/client';
 import Timeline from './Timeline';
 

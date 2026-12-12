@@ -19,8 +19,13 @@ const router = Router();
 
 // ---------- POST /api/interpret ----------
 
+const numCoords = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= -180 && n <= 180 ? n : null;
+};
+
 router.post('/interpret', (req, res) => {
-  const { text, lang, knownIds, alternatives, context } = req.body || {};
+  const { text, lang, knownIds, alternatives, context, lat, lng } = req.body || {};
   if (!isNonEmptyString(text)) return badRequest(res, 'EMPTY_TEXT');
   if (!isLang(lang)) return badRequest(res, 'BAD_LANG');
 
@@ -49,6 +54,12 @@ router.post('/interpret', (req, res) => {
     }
   }
 
+  const latN = lat === undefined || lat === null || lat === '' ? null : numCoords(lat);
+  const lngN = lng === undefined || lng === null || lng === '' ? null : numCoords(lng);
+  if ((lat !== undefined && lat !== null && lat !== '' && latN === null) || (lng !== undefined && lng !== null && lng !== '' && lngN === null)) {
+    return badRequest(res, 'BAD_COORDS');
+  }
+
   const { result, usedIndex } = extractBest(candidates, lang, ids);
 
   if (result.intent === 'status') {
@@ -63,17 +74,17 @@ router.post('/interpret', (req, res) => {
   const asksCategory = context && context.state === 'clarify_category';
   if (asksCategory) {
     const bare = categoryOf(candidates[0], lang);
-    if (bare) return res.json({ intent: 'file', draft: { ...result, category: bare, confidence: 1, needsLocation: !result.locationText, duplicates: findDuplicates({ category: bare, locationText: result.locationText }) } });
+    if (bare) return res.json({ intent: 'file', draft: { ...result, category: bare, confidence: 1, needsLocation: !result.locationText, lat: latN, lng: lngN, duplicates: findDuplicates({ category: bare, locationText: result.locationText, lat: latN, lng: lngN }) } });
     if (result.intent !== 'file') return res.json({ intent: 'unknown', ...unknownReply(lang) });
   }
 
   if (result.intent === 'file') {
     // Low confidence or a missing category: ask instead of guessing.
     if (!result.category || result.confidence < 0.7) {
-      return res.json({ intent: 'clarify', clarify: 'category', ...clarifyCategoryReply(lang), draft: { ...result, heardAs: candidates[0], usedAlternativeIndex: usedIndex, needsLocation: !result.locationText, duplicates: [] } });
+      return res.json({ intent: 'clarify', clarify: 'category', ...clarifyCategoryReply(lang), draft: { ...result, heardAs: candidates[0], usedAlternativeIndex: usedIndex, needsLocation: !result.locationText, lat: latN, lng: lngN, duplicates: [] } });
     }
-    const duplicates = findDuplicates({ category: result.category, locationText: result.locationText });
-    return res.json({ intent: 'file', draft: { ...result, heardAs: candidates[0], usedAlternativeIndex: usedIndex, needsLocation: !result.locationText, duplicates } });
+    const duplicates = findDuplicates({ category: result.category, locationText: result.locationText, lat: latN, lng: lngN });
+    return res.json({ intent: 'file', draft: { ...result, heardAs: candidates[0], usedAlternativeIndex: usedIndex, needsLocation: !result.locationText, lat: latN, lng: lngN, duplicates } });
   }
 
   return res.json({ intent: 'unknown', ...unknownReply(lang) });

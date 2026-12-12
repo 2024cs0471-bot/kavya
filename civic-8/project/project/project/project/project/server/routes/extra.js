@@ -5,11 +5,40 @@ import { runEscalations } from '../escalation.js';
 import { windowFor, deadlineFor } from '../config.js';
 import { badRequest, isNonEmptyString } from './util.js';
 import { simNow, nowFor, shape, complaintView, areaOf } from '../view.js';
+import { CATEGORIES } from '../config.js';
 import { actionLimit, deviceKey } from '../rateLimit.js';
 
 const router = Router();
 const iso = (ms) => new Date(ms).toISOString();
 const id$ = (req) => String(req.params.id || '').toUpperCase();
+
+// ---------- geo: approximate area from GPS coordinates ----------
+
+import { nearestArea } from '../geo.js';
+
+router.post('/geo/nearest', (req, res) => {
+  const { lat, lng } = req.body || {};
+  const area = nearestArea(lat, lng);
+  if (!area) return badRequest(res, 'OUT_OF_AREA');
+  return res.json({ ...area, note: 'Approximate: centres are labelled to the neighbourhood, not the exact address.' });
+});
+
+// ---------- duplicates: explicit check with optional GPS ----------
+
+import { findDuplicates } from '../view.js';
+
+router.post('/duplicates/check', (req, res) => {
+  const { category, locationText, location_text, lat, lng } = req.body || {};
+  const loc = locationText || location_text;
+  if (!CATEGORIES.includes(category)) return badRequest(res, 'BAD_CATEGORY');
+  if (!isNonEmptyString(loc, 200)) return badRequest(res, 'BAD_LOCATION');
+  const latN = lat === undefined || lat === null || lat === '' ? null : Number(lat);
+  const lngN = lng === undefined || lng === null || lng === '' ? null : Number(lng);
+  if ((lat !== undefined && lat !== null && lat !== '' && !Number.isFinite(latN)) || (lng !== undefined && lng !== null && lng !== '' && !Number.isFinite(lngN))) {
+    return badRequest(res, 'BAD_COORDS');
+  }
+  return res.json({ duplicates: findDuplicates({ category, locationText: loc, lat: latN, lng: lngN }) });
+});
 
 // ---------- resident: "Was it fixed?" ----------
 

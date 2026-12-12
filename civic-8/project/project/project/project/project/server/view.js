@@ -50,21 +50,57 @@ export function complaintView(id) {
 const tokens = (s) => new Set(String(s).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !['street', 'road', 'st', 'rd', 'near', 'the', 'main'].includes(w)));
 
 // Open complaints of the same category, recently filed, at a similar place.
-export function findDuplicates({ category, locationText }, windowDays = 5) {
+// With lat/lng: an EXACT duplicate is the same category within 100 m and 5 days
+// (distance shown); without coordinates the text/Jaccard heuristic below applies.
+const DUP_RADIUS_M = 100;
+const EARTH_M = 6371000;
+export function findDuplicates({ category, locationText, lat, lng }, windowDays = 5) {
   if (!category || !locationText) return [];
+  const now = simNow();
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  const hasGeo = Number.isFinite(latN) && Number.isFinite(lngN);
   const area = areaOf(locationText);
   const tk = tokens(locationText);
-  const now = simNow();
   const out = [];
   for (const c of db.getOpenComplaints()) {
     if (c.category !== category) continue;
     if (now - new Date(c.created_at).getTime() > windowDays * 86400_000) continue;
-    const same = areaOf(c.location_text) === area && area !== 'Unknown';
-    const t2 = tokens(c.location_text);
-    const inter = [...tk].filter((x) => t2.has(x)).length;
-    const jac = tk.size || t2.size ? inter / (tk.size + t2.size - inter) : 0;
-    if (!same && jac < 0.6) continue;
-    out.push({ id: c.id, location_text: c.location_text, support_count: c.support_count || 0, created_at: c.created_at, is_demo: c.is_demo, exact: jac >= 0.6 });
+    let exact = false;
+    let distanceM = null;
+    if (hasGeo && c.lat !== null && c.lat !== undefined && c.lng !== null && c.lng !== undefined) {
+      const d = haversine(c.lat, c.lng, latN, lngN);
+      distanceM = Math.round(d);
+      exact = d <= DUP_RADIUS_M;
+      if (!exact) {
+        // Not within 100 m: only keep it when the text also looks similar.
+        if (!similarText(locationText, tk, area, c)) continue;
+      }
+    } else {
+      if (!similarText(locationText, tk, area, c)) continue;
+      exact = textExact(c.location_text, locationText);
+    }
+    out.push({ id: c.id, location_text: c.location_text, support_count: c.support_count || 0, created_at: c.created_at, is_demo: c.is_demo, exact, distance_m: distanceM });
   }
   return out.sort((a, b) => Number(b.exact) - Number(a.exact) || b.support_count - a.support_count).slice(0, 3);
+}
+
+function haversine(aLat, aLng, bLat, bLng) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const dLat = rad(bLat - aLat);
+  const dLng = rad(bLng - aLng);
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_M * Math.asin(Math.sqrt(s));
+}
+
+function similarText(locationText, tk, area, c) {
+  const same = areaOf(c.location_text) === area && area !== 'Unknown';
+  const t2 = tokens(c.location_text);
+  const inter = [...tk].filter((x) => t2.has(x)).length;
+  const jac = tk.size || t2.size ? inter / (tk.size + t2.size - inter) : 0;
+  return same || jac >= 0.6;
+}
+
+function textExact(a, b) {
+  return String(a || '').trim().toUpperCase() === String(b || '').trim().toUpperCase();
 }

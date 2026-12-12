@@ -25,6 +25,7 @@ const EXIT = {
  *   onInterim(text) / onLog(role, text)
  *   onDraft(draft|null)                     show the draft on screen
  *   register(draft) -> complaint            files it (marks input_mode handsfree)
+ *   getGeo() -> { lat, lng } | null         device GPS, captured once at start
  *   onExit(reason)
  * }
  */
@@ -56,6 +57,15 @@ export function startHandsFree(h) {
 
   const catName = (c) => t(`hf.${CAT_KEY[c] || 'spokenPOTHOLE'}`);
   const sevName = (s) => t(`hf.${SEV_KEY[s] || 'severityMEDIUM'}`);
+
+  // GPS is captured once when the button is pressed; a stale fix is still far better
+  // than nothing for a ~100 m duplicate check.
+  const geoHere = async () => {
+    if (h.getGeo) {
+      try { return await h.getGeo(); } catch { return null; }
+    }
+    return null;
+  };
 
   const readBack = (d) => {
     const where = d.city && d.city !== 'Chennai' ? `${d.locationText}, ${d.city}` : d.locationText;
@@ -170,7 +180,19 @@ export function startHandsFree(h) {
       const cmd = res.command || { type: 'unclear' };
 
       if (state === 'need_location') {
-        if (cmd.type === 'set_location') { draft = { ...draft, locationText: cmd.value, city: cmd.city || draft.city, needsLocation: false }; state = 'confirm'; h.onDraft(draft); await say(readBack(draft)); }
+        if (cmd.type === 'use_location') {
+          const geo = await geoHere();
+          if (geo && geo.lat != null && geo.lng != null) {
+            try {
+              const r2 = await api.geoNearest(geo.lat, geo.lng);
+              draft = { ...draft, locationText: r2.name, lat: geo.lat, lng: geo.lng, needsLocation: false };
+              state = 'confirm'; h.onDraft(draft);
+              await say(t('hf.geoSet', { area: r2.name }));
+              await say(readBack(draft));
+            } catch { await say(t('hf.geoOutOfArea')); }
+          } else await say(t('hf.geoFail'));
+        }
+        else if (cmd.type === 'set_location') { draft = { ...draft, locationText: cmd.value, city: cmd.city || draft.city, needsLocation: false }; state = 'confirm'; h.onDraft(draft); await say(readBack(draft)); }
         else if (cmd.type === 'cancel') { state = 'new'; draft = null; h.onDraft(null); await say(t('hf.cancelled')); }
         else if (cmd.type === 'repeat') await say(t('hf.askLocation'));
         else await say(t('hf.badLocation'));
@@ -229,6 +251,17 @@ export function startHandsFree(h) {
           state = 'new'; draft = null; h.onDraft(null);
         } catch { await say(t('hf.supportFail')); }
       } else if (cmd.type === 'cancel') { state = 'new'; draft = null; h.onDraft(null); await say(t('hf.cancelled')); }
+      else if (cmd.type === 'use_location') {
+        const geo = await geoHere();
+        if (geo && geo.lat != null && geo.lng != null) {
+          try {
+            const r2 = await api.geoNearest(geo.lat, geo.lng);
+            draft = { ...draft, locationText: r2.name, lat: geo.lat, lng: geo.lng, duplicates: [] };
+            h.onDraft(draft);
+            await say(`${t('hf.geoSet', { area: r2.name })} ${readBack(draft)}`);
+          } catch { await say(t('hf.geoOutOfArea')); }
+        } else await say(t('hf.geoFail'));
+      }
       else if (cmd.type === 'repeat') await say(readBack(draft));
       else if (cmd.type === 'set_location') { draft = { ...draft, locationText: cmd.value, city: cmd.city || draft.city, duplicates: [] }; h.onDraft(draft); await say(`${t('hf.locChanged')} ${readBack(draft)}`); }
       else if (cmd.type === 'set_category') { draft = { ...draft, category: cmd.value, duplicates: [] }; h.onDraft(draft); await say(`${t('hf.catChanged')} ${readBack(draft)}`); }
